@@ -1,0 +1,130 @@
+using System.Diagnostics;
+using System.Reflection;
+using SentinelRoster;
+
+var now = Demo.Now;
+var day = Deadline.Next(now,false);
+var week = Deadline.Next(now,true);
+var sample = Demo.Make(0).Data with { Seen=now };
+if (args is ["--writer",var directory,var client])
+{
+    // A barrier requires all four distinct processes to be running together.
+    int number = int.Parse(client);
+    using var local = new LocalSync(directory);
+    var lease = Session.Start((ulong)(100+number),now);
+    local.Options.Left = number;
+    local.Save();
+    File.WriteAllText(Path.Combine(directory,"ready"+client),"");
+    if (!SpinWait.SpinUntil(()=>Directory.GetFiles(directory,"ready*").Length==4,30000)) throw new Exception("Startup barrier");
+    var peer = new Store(directory);
+    for (int i=0;i<18;i++)
+    {
+        var observed=sample with { Seen=now.AddSeconds(i), Name=$"Slot {number}", Gil=(uint)(10000*number + i) };
+        if (!peer.Publish(lease,observed)) throw new Exception("Cross-process write");
+        if (i==5)
+        {
+            var current=peer.Read().Single(x=>x.Key==lease.Key);
+            if (!peer.Edit(lease.Key,current.Note,current.Note with {Nickname="Local "+client})) throw new Exception("Concurrent edit");
+        }
+        Thread.Sleep(3);
+    }
+    if (!SpinWait.SpinUntil(()=>peer.Read().Count(x=>x.Data.Seen==now.AddSeconds(17)&&x.Connected)==4,20000))
+        throw new Exception("Missing final observations");
+    return;
+}
+
+int checks = 0;
+void Check(bool ok,string name)
+{
+    if(!ok) throw new InvalidOperationException(name);
+    checks++;
+    Console.WriteLine("PASS "+name);
+}
+var root = Path.Combine(Path.GetTempPath(),"RosterTests-"+Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(root);
+try
+{
+    var clients = Enumerable.Range(1,4).Select(index=>
+    {
+        var start=new ProcessStartInfo("dotnet") { UseShellExecute=false };
+        start.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
+        start.ArgumentList.Add("--writer");start.ArgumentList.Add(root);start.ArgumentList.Add(index.ToString());
+        return Process.Start(start)!;
+    }).ToArray();
+    foreach(var clientProcess in clients)
+    {
+        using(clientProcess)
+        {
+            if (!clientProcess.WaitForExit(60000)) { clientProcess.Kill(); throw new TimeoutException(); }
+            Check(clientProcess.ExitCode==0, "Separate peer process completed all writes and read all four peers");
+        }
+    }
+    var store = new Store(root);
+    var list = store.Read();
+    Check(list.Length==4 && list.Sum(x=>(long)x.Data.Gil!)==100068,"All four last snapshots persisted");
+    Check(list.All(x=>x.Earnings(now,0).Net==17&&x.Connected&&x.Note.Nickname.StartsWith("Local ")), "No lost edits or cross-client income");
+    var screens = Directory.GetFiles(root,"*.prefs").Select(f=>System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllBytes(f))!.Left);
+    Check(screens.Order().SequenceEqual(new float?[]{1,2,3,4}),"Independent window preferences for four clients");
+    Check(list.All(x=>x.Online(now.AddSeconds(20))&&!x.Online(now.AddSeconds(42))),"Offline timeout after process exit");
+    var s=Session.Start(101,now.AddSeconds(20));
+    Check(!store.Publish(s,sample with { Seen=s.Began }),"Duplicate login denied while original still owns slot");
+    var newer=sample with { Seen=now.AddSeconds(60), Gil=5000 };
+    Check(store.Publish(s,newer),"Expired client reclaimed");
+    var card=store.Read().Single(x=>x.Key==s.Key);
+    Check(card.Earnings(now,0).Net==17,"Logins establish a new balance baseline");
+    store.Logout(s with {Lease=Guid.NewGuid()});
+    Check(store.Read().Single(x=>x.Key==s.Key).Connected,"Stale logout cannot close a replacement session");
+    Check(store.Edit(s.Key,card.Note,new("Alpha","A",2,true,true,"Craft")),"Edit favorite, order, group and note");
+    Check(!store.Edit(s.Key,card.Note,new("Stale")),"Stale edits cannot overwrite newer notes");
+    Check(store.Read()[0].Key==s.Key,"Favorites appear first");
+    Check(store.Publish(s,newer with {Seen=now.AddSeconds(62),Gil=3982, Ventures=null,Daily=null,Weekly=null,Unlocked=[]}),"Partial update");
+    card=store.Read()[0];
+    Check(card.Earnings(now,0)==new Money(17,1018),"Observed debit stays separate from earnings");
+    Check(card.Data.Ventures?.Length==2 && card.Data.Unlocked.ContainsKey("Mounts"),"Missing source preserves last-known collection and ventures");
+    Check(card.Data.Daily?.Display(day)=="Unconfirmed" && card.Data.Weekly?.Display(day)!="Unconfirmed","Daily boundary preserves weekly evidence");
+    Check(card.Data.Weekly?.Display(week)=="Unconfirmed","Weekly boundary expires offline progress");
+    Check(Deadline.Next(day,false)==day.AddDays(1)&&Deadline.Next(week,true)==week.AddDays(7),"Exact UTC rollover");
+    Check(Feature.EarliestReset(now)==new DateTimeOffset(2026,12,19,19,0,0,TimeSpan.Zero),"Independent Jumbo boundary");
+    Check(card.Earnings(now.AddDays(1),0).Net==0 && card.Earnings(now.AddDays(1),1).Net==-1001 && card.Earnings(now.AddDays(2),1).Net==0 &&
+          card.Earnings(now.AddDays(2),2).Net==-1001 && card.Earnings(now.AddMonths(1),2).Net==0,"UTC day, Monday and month changes");
+    Check(Feature.Alias(card,true)!=card.Note.Nickname&&Feature.Alias(card,true)!=card.Data.Name,"Privacy excludes real and custom names");
+    var query=new Query(42,now);
+    store.Search(query);
+    Check(new Store(root).Pending()==query,"Optional stock request visible across clients");
+    var storage=new StockRead(now,[new StockRow("Saddlebag 1",4,now.ToUnixTimeSeconds())]);
+    store.Publish(s,newer with {Seen=now.AddSeconds(66),Storage=new(){[42]=storage}});
+    Check(store.Read()[0].Data.Storage[42].Locations.Single().Count==4,"Remember last observed item location");
+    store.Touch(s,now.AddMinutes(1.8));
+    card=store.Read()[0];
+    Check(card.Online(now.AddSeconds(110)) && card.Data.Seen == now.AddSeconds(66),"Zone transition heartbeat retains last sample timestamp");
+    store.Publish(s,newer with {Seen=now.AddSeconds(112),Gil=400});
+    Check(store.Read()[0].Earnings(now,0).Spent==1018,"No earnings inferred across a data gap");
+    store.Logout(s);
+    Check(!store.Read()[0].Connected,"Immediate offline mark on logout");
+    store.Remove(s.Key,now.AddMinutes(2));
+    Check(!store.Publish(s,newer with {Seen=now.AddMinutes(3)})&&store.Read().Length==3,"Removal resists a delayed older heartbeat");
+    var next = Session.Start(101,now.AddMinutes(4));
+    Check(store.Publish(next,sample with {Seen=next.Began}) && store.Read().Single(x=>x.Key==next.Key).Note==new Note(),"Removed character re-registers without old notes");
+    store.Remove(null,now.AddMinutes(5));
+    Check(!store.Publish(next,newer with {Seen=now.AddMinutes(6)}) && store.Read().Length==0 && store.Pending()==null,"Erase blocks pending sessions and removes storage request");
+    var failedKey=Session.Start(888,now.AddMinutes(10));
+    var goodKey=Session.Start(889,now.AddMinutes(10));
+    File.WriteAllText(Path.Combine(root,failedKey.Key+".json"),"{");
+    store.Publish(goodKey,sample with {Seen=goodKey.Began});
+    Check(store.Read().Single().Key==goodKey.Key && store.Unreadable,"Corrupt peer cannot hide other clients");
+    bool refused=false;
+    try {store.Publish(failedKey,sample with {Seen=failedKey.Began});} catch(System.Text.Json.JsonException) {refused=true;}
+    Check(refused && File.ReadAllText(Path.Combine(root,failedKey.Key+".json"))=="{","Corrupt data is preserved for recovery");
+    var settings=new Settings();
+    using var demo=Demo.Create(settings);
+    Check(settings.Theme==2 && !settings.Overlay,"Obsidian default and tracker hidden");
+    Check(demo.Command("overlay")&&settings.Overlay,"Overlay command independent of main window");
+    Check(demo.Command("privacy")&&settings.Private,"Privacy command");
+    Check(!demo.Command("achievements")&&settings.Page==5,"Jump to achievement comparison");
+    Check(demo.TrackerLine(Demo.Make(0),now).Contains("Machinist"),"Live tracker focus");
+    settings.Focus=1;
+    Check(!demo.TrackerLine(Demo.Make(0),now).Contains(Demo.Make(0).Data.World),"Private tracker hides world");
+}
+finally { Directory.Delete(root,true); }
+Console.WriteLine($"{checks} Roster checks passed.");
+if (!args.Contains("--logic-only")) { SurfaceTests.Run(); OverlayTests.Run(); }

@@ -3,7 +3,7 @@
     "Author": "MTitan",
     "Name": "Sentinel Roster",
     "InternalName": "SentinelRoster",
-    "AssemblyVersion": "0.1.0.0",
+    "AssemblyVersion": "0.1.0.1",
     "Description": "Track local characters, compare wealth and collections, and review last-seen activity. Use /sroster to open Sentinel Roster. Works independently of Sentinel Hub.",
     "ApplicableVersion": "any",
     "RepoUrl": "https://github.com/MarshalTitan/SentinelRoster",
@@ -20,12 +20,12 @@
     "IconUrl": "https://raw.githubusercontent.com/MarshalTitan/SentinelRoster/main/assets/icon.png",
     "Punchline": "Compare characters, storage and progress across local game clients.",
     "AcceptsFeedback": true,
-    "TestingAssemblyVersion": "0.1.0.0",
+    "TestingAssemblyVersion": "0.1.0.1",
     "TestingDalamudApiLevel": 15,
     "SupportsProfiles": true,
-    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelRoster/releases/download/v0.1.0.0/SentinelRoster.zip",
-    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelRoster/releases/download/v0.1.0.0/SentinelRoster.zip",
-    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelRoster/releases/download/v0.1.0.0/SentinelRoster.zip",
-    "LastUpdate": 1797723643
+    "DownloadLinkInstall": "https://github.com/MarshalTitan/SentinelRoster/releases/download/v0.1.0.1/SentinelRoster.zip",
+    "DownloadLinkUpdate": "https://github.com/MarshalTitan/SentinelRoster/releases/download/v0.1.0.1/SentinelRoster.zip",
+    "DownloadLinkTesting": "https://github.com/MarshalTitan/SentinelRoster/releases/download/v0.1.0.1/SentinelRoster.zip",
+    "LastUpdate": 1797877503
   }
 ]

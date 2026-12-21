@@ -65,7 +65,7 @@ internal sealed partial class Feature
                     new(opacity, value => { j.OverlayOpacity = value; SaveSoon(); }, SaveSoon), mini,
                     () => { j.Mini = !mini; SaveSoon(); },
                     () => { j.Overlay = false; SaveSoon(); },
-                    DrawPins, settings.Theme == Theme, settings.Locked);
+                    DrawPins, SentinelCore.UI.Appearance.Resolve(settings.Theme) == Theme, settings.Locked);
                 var actual = ImGui.GetWindowSize();
                 var offset = ImGui.GetWindowPos() - origin;
                 var location = Vector2.Clamp(offset, Vector2.Zero, Vector2.Max(Vector2.Zero, extent - actual));
@@ -110,7 +110,7 @@ internal sealed partial class Feature
             float y = 21 + 66 * index;
             if (index > 0) c.Line(14, y - 21, c.Width - 14, y - 21, Rule, 1, .5f);
             bool online = card.Online(at);
-            var accent = online ? settings.Theme == Theme ? Mint : Blue : Muted;
+            var accent = online ? SentinelCore.UI.Appearance.Resolve(settings.Theme) == Theme ? Mint : Blue : Muted;
             c.Dot(17, y, 4, accent);
             c.Text(Name(card), 31, y, 18, c.Width - 158, Ink, true);
             c.Text(online ? "Online" : "Offline", c.Width-118, y, 16, 101, accent, align:1);

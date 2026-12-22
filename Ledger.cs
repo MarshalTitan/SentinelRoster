@@ -19,9 +19,9 @@ internal sealed record Deadline(string Count, DateTimeOffset Until)
     }
 }
 internal sealed record Unlocks(DateTimeOffset At, uint[] Owned, int Total);
-internal sealed record Bags(DateTimeOffset At, int Capacity, int Free, Dictionary<uint, int> Items, Dictionary<uint, int> Currencies);
+internal sealed record Bags(DateTimeOffset At, int Capacity, int Free, Dictionary<uint, int> Items, Dictionary<uint, int> Currencies, Dictionary<uint,StockPair>? Qualities=null);
 internal sealed record Query(uint Item, DateTimeOffset At);
-internal sealed record StockRow(string Location, int Count, long ObservedUnix);
+internal sealed record StockRow(string Location, int Count, long ObservedUnix, StockPair? Quality=null,bool Cached=false);
 internal sealed record StockRead(DateTimeOffset At, StockRow[] Locations);
 internal sealed record UpdateData
 {
@@ -33,6 +33,7 @@ internal sealed record UpdateData
     public string Area { get; init; } = "";
     public string Job { get; init; } = "";
     public string Activity { get; init; } = "";
+    public Reading? Live {get;init;}
     public uint? Gil { get; init; }
     public int? Condition { get; init; }
     public int? Mgp { get; init; }
@@ -158,7 +159,7 @@ internal sealed class Store(string root)
             saved.Stamp == info.LastWriteTimeUtc && saved.Length == info.Length) return saved.Card;
         var card = JsonSerializer.Deserialize<CardState>(File.ReadAllBytes(path));
         if (card?.Data == null || card.Note == null || card.Ledger == null || card.Data.Unlocked == null ||
-            card.Data.Reports == null || card.Data.Storage == null || card.Note.Tasks == null || card.Note.Group == null ||
+            card.Data.Live is {Wallet:null} || card.Data.Live?.Wallet.Any(x=>x==null)==true || card.Data.Reports == null || card.Data.Storage == null || card.Note.Tasks == null || card.Note.Group == null ||
             card.Data.Unlocked.Values.Any(v => v?.Owned == null) || card.Ledger.Values.Any(v => v == null) ||
             card.Data.Storage.Values.Any(v => v?.Locations == null || v.Locations.Any(x => x == null || x.ObservedUnix is < 0 or > 253402300799)) ||
             card.Key != Path.GetFileNameWithoutExtension(path) || !card.Key.All(char.IsAsciiHexDigit))

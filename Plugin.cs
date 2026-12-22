@@ -6,6 +6,11 @@ namespace SentinelRoster;
 
 public sealed class Settings : SentinelPreferences
 {
+    public bool AllowFocus {get;set;}
+    public bool ShareComparisons {get;set;}
+    public int Fields {get;set;}=31;
+    public int Notifications {get;set;}
+    public int BoardVersion {get;set;}
     public bool Private { get; set; }
     public bool Overlay { get; set; }
     public bool Locked { get; set; }
@@ -25,14 +30,14 @@ public sealed class Plugin : IDalamudPlugin
     private readonly Feature feature;
     private readonly SentinelHost host;
     public Plugin(IDalamudPluginInterface pi, ICommandManager commands, IFramework framework, IClientState client,
-        IPlayerState player, IDataManager data, IObjectTable objects, ICondition condition, IUnlockState unlocks, IGameInventory inventory)
+        IPlayerState player, IDataManager data, IObjectTable objects, ICondition condition, IUnlockState unlocks, IGameInventory inventory,IDutyState dutyState,INotificationManager manager)
     {
         var root = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         if (string.IsNullOrWhiteSpace(root)) throw new IOException("Local application data unavailable.");
         var sync = new LocalSync(Path.Combine(root, "Sentinel", "Roster", "v1"));
         try
         {
-            var source = new Sources(pi, data, client, player, objects, condition, unlocks, inventory);
+            var source = new Sources(pi, data, client, player, objects, condition, unlocks, inventory,dutyState);
             feature = new Feature(sync.Options, sync, source, framework, client);
         }
         catch { sync.Dispose(); throw; }
@@ -41,6 +46,7 @@ public sealed class Plugin : IDalamudPlugin
             host = new SentinelHost(pi, commands, "SentinelRoster", "Sentinel Roster", "/sroster", sync.Options,
                 feature.SaveSoon, feature.Pages, feature.Draw, feature.ExtraDraw, feature.Command, feature.Summary);
             feature.Fonts = host.Fonts;
+            feature.Attach(pi,manager,host.Reveal);
         }
         catch { feature.Dispose(); throw; }
     }
@@ -69,6 +75,10 @@ internal sealed partial class Feature : IDisposable
         IFramework? framework = null, IClientState? client = null)
     {
         settings = options;
+        if(settings.BoardVersion==0&&settings.Page==12)settings.Page=13;
+        settings.BoardVersion=1;
+        settings.Fields&=31;
+        settings.Notifications&=255;
         this.sync = sync;
         this.source = source;
         this.framework = framework;
@@ -82,6 +92,7 @@ internal sealed partial class Feature : IDisposable
     {
         if (id == character) return;
         if (session != null) sync?.End(session);
+        alerts.Clear();
         character = id;
         session = id == 0 ? null : Session.Start(id, Clock());
         source?.Clear();
@@ -110,12 +121,13 @@ internal sealed partial class Feature : IDisposable
             tickAt = ms + 4000;
             sync.Poll(session, sample, failed ? null : now);
             var cards = Cards;
+            CheckAlerts(cards,now);
             summary = $"{cards.Count(x => x.Online(now))} online  ·  {cards.Length} characters\n{Total(cards)} observed gil";
         }
         if (character != 0 && source.NeedSlice(ms) && source.Character == character && source.Ready) source.Slice(ms);
         if (saveAt != 0 && ms >= saveAt) Flush();
     }
-    public string Summary() => summary;
+    public string Summary() => Withheld?"Private":summary;
     public void SaveSoon() { if (saveAt == 0) saveAt = Environment.TickCount64 + 450; }
     private void Flush()
     {
@@ -130,7 +142,7 @@ internal sealed partial class Feature : IDisposable
         if (command == "privacy") { Privacy(!settings.Private); return true; }
         if (command == "refresh") { Refresh(); return true; }
         int page = Array.IndexOf(new[] { "dashboard", "wealth", "currencies", "inventory", "jobs", "collections",
-            "ventures", "resets", "goals", "characters", "tracker", "plugins", "appearance" }, command);
+            "ventures", "resets", "goals", "characters", "tracker", "plugins", "alerts", "appearance" }, command);
         if (command == "achievements") { page = 5; category = 3; }
         if (page >= 0) { settings.Page = page; SaveSoon(); }
         return false;
@@ -139,7 +151,7 @@ internal sealed partial class Feature : IDisposable
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true;
+        disposed = true;Release();
         if (framework != null) framework.Update -= Update;
         if (client != null) client.Logout -= Logout;
         source?.Dispose();

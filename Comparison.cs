@@ -171,6 +171,8 @@ internal sealed partial class Feature
         var lines = new List<(string Who,string Detail)>();
         foreach (var card in frame)
         {
+            if(card.Data.Bags is {} bag && bag.Qualities?.GetValueOrDefault(stockItem) is {} local)
+                lines.Add((Name(card),$"{local.Nq} NQ · {local.Hq} HQ · {local.Collectable} collectible · {Time(bag.At)}"));
             if (!card.Data.Storage.TryGetValue(stockItem, out var result))
             {
                 lines.Add((Name(card), card.Online(now) && now < requested.AddSeconds(10) ? "Checking…" : "No Inventory reading")); continue;
@@ -179,7 +181,8 @@ internal sealed partial class Feature
             foreach (var loc in result.Locations)
             {
                 var at = DateTimeOffset.FromUnixTimeSeconds(loc.ObservedUnix);
-                lines.Add((Name(card), $"{loc.Count:N0}   ·   {loc.Location}   ·   {Time(at)}"));
+                string amount=loc.Quality is {} q?$"{q.Nq} NQ · {q.Hq} HQ · {q.Collectable} C":loc.Count.ToString("N0");
+                lines.Add((Name(card), $"{amount} · {(Masked?"Storage":loc.Location)} · {Time(at)}{(loc.Cached?" cached":"")}"));
             }
         }
         float h = 116 + lines.Count * 34;
@@ -190,6 +193,7 @@ internal sealed partial class Feature
         foreach (var (name, detail) in lines)
         {
             box.Text(name, 17, 119+i*34, 18, c.Width*.3f-20);
+            box.Hit("sr"+i,0,104+i*34,box.Width,32,detail);
             box.Text(detail, c.Width*.3f, 119+i*34, 18, c.Width*.7f-16, Silver, align:1); i++;
         }
         return y+h+16;

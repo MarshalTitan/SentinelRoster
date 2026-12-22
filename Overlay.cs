@@ -14,6 +14,7 @@ internal sealed partial class Feature
 
     public void ExtraDraw()
     {
+        if(settings.Overlay)RefreshMask();
         var j = settings;
         if (!j.Overlay)
         {
@@ -88,7 +89,7 @@ internal sealed partial class Feature
 
     internal string TrackerLine(CardState r, DateTimeOffset at) => settings.Focus switch
     {
-        1 => settings.Private ? r.Data.Area : $"{r.Data.World}   ·   {r.Data.Area}",
+        1 => Masked ? r.Data.Area : $"{r.Data.World}   ·   {r.Data.Area}",
         2 => $"{Number(r.Data.Gil)} gil   ·   {WalletName} {Wallet(r.Data)}",
         3 => $"{Condition(r.Data)}   ·   {Capacity(r.Data)}",
         4 => Ventures(r.Data,at),

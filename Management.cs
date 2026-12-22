@@ -17,7 +17,7 @@ internal sealed partial class Feature
     }
     private void BeginEdit(CardState r)
     {
-        if (settings.Private) { Open(9); return; }
+        if (Masked) { Open(9); return; }
         editing = r.Key;
         original = r;
         group = r.Note.Group; nickname = r.Note.Nickname; order = r.Note.Order;
@@ -29,10 +29,10 @@ internal sealed partial class Feature
     private void Manage(Canvas c)
     {
         Heading(c, "Characters", "Changes apply across local clients. Favorites sort first, then by number.", 151);
-        if (c.Button("privacy", settings.Private ? "Reveal" : "Privacy", c.Width-143, 10, 140, 42, Icon.Shield,
-            settings.Private ? Mint : Ink)) Privacy(!settings.Private);
+        if (c.Button("privacy", Masked ? "Reveal" : "Privacy", c.Width-143, 10, 140, 42, Icon.Shield,
+            Masked ? Mint : Ink)) Privacy(!Masked);
         float y = 105;
-        if (editing.Length != 0 && !settings.Private && original != null && frame.Any(x => x.Key == editing))
+        if (editing.Length != 0 && !Masked && original != null && frame.Any(x => x.Key == editing))
         {
             var edit = Card(c, y, 415, original.Data.Name + "  ·  " + original.Data.Home, Icon.Star, 98);
             if (edit.Button("cancel", "Back", edit.Width-98, 13, 84, 36))
@@ -60,7 +60,7 @@ internal sealed partial class Feature
             }
             End(c, y + edit.Height); return;
         }
-        if (settings.Private)
+        if (Masked)
         {
             c.Text("Turn off privacy to edit names, groups or stored records.", 4, y+22, 20, c.Width-8, Silver);
             End(c,y+60); return;
@@ -98,7 +98,7 @@ internal sealed partial class Feature
         if (Toggle(b, 91, "Show tracker", settings.Overlay)) { settings.Overlay = !settings.Overlay; SaveSoon(); }
         if (Toggle(b, 136, "Lock position and size", settings.Locked)) { settings.Locked = !settings.Locked; SaveSoon(); }
         if (Toggle(b, 181, "Only online characters", settings.OnlineOnly)) { settings.OnlineOnly = !settings.OnlineOnly; SaveSoon(); }
-        if (Toggle(b, 226, "Privacy mode", settings.Private)) Privacy(!settings.Private);
+        if (Toggle(b, 226, "Privacy mode", Masked)) Privacy(!Masked);
         Field(b, 252, "Second line", () =>
         {
             int index = Math.Clamp(settings.Focus,0,Focus.Length-1);
@@ -187,7 +187,7 @@ internal sealed partial class Feature
         foreach (var r in frame.Skip(first).Take(6))
         {
             var list = r.Note.Tasks.Split('\n',StringSplitOptions.RemoveEmptyEntries);
-            bool show = !settings.Private;
+            bool show = !Masked;
             var shared = r.Data.Unfinished;
             var b=Card(c,y,show ? 165+48*list.Length + 35*(shared?.Length ?? 0) : 116,Name(r),Icon.Target);
             b.Text(show ? shared != null ? $"Sentinel Goals   ·   {shared.Length} open   ·   {Time(r.Data.Seen)}" :
@@ -245,13 +245,13 @@ internal sealed partial class Feature
                 "SentinelWorkshop" => "Display production status when available.",
                 _ => "Display exchange activity when available."
             };
-            if (active && !settings.Private && live != null && live.Data.Reports.TryGetValue(id,out var message)) hint = message;
+            if (active && !Masked && live != null && live.Data.Reports.TryGetValue(id,out var message)) hint = message;
             SentinelCore.UI.SentinelStatusCard.DrawPlugin(id,id.Replace("Sentinel","Sentinel "),label,active,false,c.Scale,hint);
         }
         float y=(ImGui.GetCursorScreenPos().Y-c.Origin.Y)/c.Scale+8;
         foreach(var r in frame)
         {
-            if (settings.Private) break;
+            if (Masked) break;
             var b = Card(c,y,181,Name(r),Icon.Layers);
             int i=0;
             foreach (string id in new[]{"Inventory","Workshop","Exchange"})

@@ -11,9 +11,10 @@ using ClassJob = Lumina.Excel.Sheets.ClassJob;
 namespace SentinelRoster;
 
 // Framework-thread sampling only. The peer summaries are passive and never initiate an action.
-internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, IClientState client,
-    IPlayerState player, IObjectTable objects, ICondition condition, IUnlockState unlocks, IGameInventory inventory) : IDisposable
+internal sealed partial class Sources(IDalamudPluginInterface pi, IDataManager data, IClientState client,
+    IPlayerState player, IObjectTable objects, ICondition condition, IUnlockState unlocks, IGameInventory inventory,IDutyState dutyState) : IDisposable
 {
+    private readonly IDalamudPluginInterface api=pi;
     internal static readonly string[] Peers = ["SentinelInventory", "SentinelReset", "SentinelGoals", "SentinelWorkshop", "SentinelExchange"];
     private static readonly InventoryType[] ExtraBags = [InventoryType.Crystals, InventoryType.EquippedItems,
         InventoryType.ArmoryMainHand, InventoryType.ArmoryOffHand, InventoryType.ArmoryHead,
@@ -40,12 +41,14 @@ internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, ICl
 
     public void Subscribe()
     {
+        listener=SentinelCore.UI.SentinelSignals.Listen(pi,Receive);
         inventory.InventoryChangedRaw += Changed;
         unlocks.Unlock += NewUnlock;
         pi.ActivePluginsChanged += RefreshPlugins;
     }
     public void Dispose()
     {
+        listener?.Dispose();
         inventory.InventoryChangedRaw -= Changed;
         unlocks.Unlock -= NewUnlock;
         pi.ActivePluginsChanged -= RefreshPlugins;
@@ -65,17 +68,17 @@ internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, ICl
         dailyBoundary = weeklyBoundary = default;
         suspended.Clear(); completed.Clear();
         lastWeekly = null; staleWeekly = false;
-        levelsAt = 0;
+        levelsAt = 0; done=errors=crafts=0;
     }
     public void Refresh() { dirty = rescan = providersDirty = true; levelsAt = 0; }
     internal ulong Character => client.IsLoggedIn && player.IsLoaded ? player.ContentId : 0;
-    internal bool Ready => objects.LocalPlayer != null && !client.IsPvP &&
+    internal bool Ready => objects.LocalPlayer != null &&
         !condition[ConditionFlag.BetweenAreas] && !condition[ConditionFlag.BetweenAreas51];
 
     internal bool NeedSlice(long ms) => rescan || scan != null || ms >= scanNext;
     internal void Slice(long ms)
     {
-        if (condition[ConditionFlag.InCombat]) return;
+        if (client.IsPvP || condition[ConditionFlag.InCombat]) return;
         if (scan == null)
         {
             if (!rescan && ms < scanNext) return;
@@ -153,6 +156,7 @@ internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, ICl
     private unsafe Bags? CopyBags(InventoryManager* manager, DateTimeOffset now)
     {
         var items = new Dictionary<uint, int>();
+        var qualities=new Dictionary<uint,StockPair>();
         int capacity = 0, free = 0;
         int? durability = null;
         var sheet = data.GetExcelSheet<Item>();
@@ -175,6 +179,11 @@ internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, ICl
                 var item = slot.ItemId switch { >= 1000000 => slot.ItemId - 1000000, >= 500000 => slot.ItemId - 500000, _ => slot.ItemId };
                 if (type == InventoryType.EquippedItems && sheet.GetRowOrDefault(item) is { } gear && gear.ClassJobRepair.RowId != 0)
                     durability = Math.Min(durability ?? 100, slot.Condition == 0 ? 0 : Math.Clamp(slot.Condition / 300, 1, 100));
+                var prev=qualities.GetValueOrDefault(item)??new StockPair(0,0,0);
+                bool collect=slot.Flags.HasFlag(InventoryItem.ItemFlags.Collectable)||slot.ItemId is >=500000 and <1000000;
+                bool high=slot.Flags.HasFlag(InventoryItem.ItemFlags.HighQuality)||slot.ItemId>=1000000;
+                qualities[item]=collect?prev with{Collectable=prev.Collectable+slot.Quantity}:
+                    high?prev with{Hq=prev.Hq+slot.Quantity}:prev with{Nq=prev.Nq+slot.Quantity};
                 items[item] = items.GetValueOrDefault(item) + slot.Quantity;
             }
         }
@@ -188,7 +197,7 @@ internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, ICl
                     currencies[slot.ItemId] = slot.Quantity;
             }
         conditionValue = durability;
-        return new(now, capacity, free, items, currencies);
+        return new(now, capacity, free, items, currencies,qualities);
     }
 
     private static unsafe Venture[]? Retainers()
@@ -280,6 +289,7 @@ internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, ICl
         if (q == null || q.Item is 0 or >= 500000 || q == handled || now < q.At || now > q.At.AddSeconds(45)) return;
         try
         {
+            if(ReadStock(q,now))return;
             var gate = pi.GetIpcSubscriber<uint,string>("Sentinel.SentinelInventory.Stock.v1");
             if (!gate.HasFunction || gate.InvokeFunc(q.Item) is not { Length: > 0 and <= 65536 } text) return;
             var rows = System.Text.Json.JsonSerializer.Deserialize<StockRow[]>(text);
@@ -299,7 +309,7 @@ internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, ICl
         var current = data.GetExcelSheet<World>().GetRowOrDefault(player.CurrentWorld.RowId);
         var home = data.GetExcelSheet<World>().GetRowOrDefault(player.HomeWorld.RowId);
         var role = data.GetExcelSheet<ClassJob>().GetRowOrDefault(player.ClassJob.RowId);
-        var activity = condition[ConditionFlag.InCombat] ? "Combat" :
+        var activity = client.IsPvP?"PvP": condition[ConditionFlag.InCombat] ? "Combat" :
             condition[ConditionFlag.Crafting] ? "Crafting" : condition[ConditionFlag.Fishing] ? "Fishing" :
             condition[ConditionFlag.Gathering] ? "Gathering" : condition[ConditionFlag.BoundByDuty] ||
             condition[ConditionFlag.BoundByDuty56] || condition[ConditionFlag.BoundByDuty95] ? "In duty" : "Exploring";
@@ -333,9 +343,15 @@ internal sealed class Sources(IDalamudPluginInterface pi, IDataManager data, ICl
         try { daily = Daily(now); } catch { }
         try { ventures = Retainers(); } catch { }
         Answer(query, now);
+        int hp=local.MaxHp==0?-1:(int)(local.CurrentHp*100L/local.MaxHp);
+        int food=0;
+        try{foreach(var st in local.StatusList)if(st.StatusId==48)food=(int)Math.Ceiling(st.RemainingTime);}catch{food=-1;}
+        string duty="";
+        try{if(dutyState.ContentFinderCondition.RowId!=0)duty=dutyState.ContentFinderCondition.ValueNullable?.Name.ExtractText()??"";}catch{}
+        var live=ReadActivity(hp,food,duty);
         return new()
         {
-            Seen = now, Name = local.Name.TextValue, Home = home?.Name.ExtractText() ?? "—",
+            Live=live, Seen = now, Name = local.Name.TextValue, Home = home?.Name.ExtractText() ?? "—",
             World = current?.Name.ExtractText() ?? "—", Center = current?.DataCenter.ValueNullable?.Name.ExtractText() ?? "—",
             Area = zone?.PlaceName.ValueNullable?.Name.ExtractText() ?? "—", Activity = activity,
             Job = $"{role?.Abbreviation.ExtractText() ?? "—"}  Lv. {player.Level}", Gil = gil, Mgp = mgp,

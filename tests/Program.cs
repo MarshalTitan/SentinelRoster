@@ -40,6 +40,29 @@ void Check(bool ok,string name)
     checks++;
     Console.WriteLine("PASS "+name);
 }
+using(var monitor=Demo.Create(new Settings{Page=12}))
+{
+    Check(monitor.settings.Page==13,"Preserve legacy appearance selection");
+    var probe=new PeerAlerts();
+    var obs=new Reading(92,60,30,"",null,[],0,0,0,0,0);
+    var original=monitor.Preview[0];
+    original=original with{Data=original.Data with{Live=obs,Ventures=[]}};
+    Check(probe.Observe(original,now)==Alert.None,"Never alert on initial sample");
+    var active=original with{Data=original.Data with{Live=obs with{Completed=1,Produced=1,Wallet=[new(20,100,100)]},Condition=14,
+        Bags=original.Data.Bags! with{Free=0,Qualities=new(){[100]=new(6,4,0)}}}};
+    Check(probe.Observe(active,now)==(Alert.Completed|Alert.Produced|Alert.Cap|Alert.Full|Alert.Repair),"Typed local notifications");
+    Check(probe.Observe(active,now)==Alert.None,"Deduplicate warnings");
+    Check(probe.Observe(active with{Lease=Guid.NewGuid()},now)==Alert.None,"Restart clears comparisons");
+    Check(!ClientFocus.Focus(obs),"Invalid process cannot receive focus");
+    monitor.Preview=[active];
+    Check(monitor.CompareRow(100)=="","Sharing defaults off");
+    monitor.settings.ShareComparisons=true;
+    var json=monitor.CompareRow(100);
+    Check(json.Contains("\"Nq\":6")&&json.Contains("\"Hq\":4")&&!json.Contains(active.Data.Name)&&!json.Contains(active.Key),"Anonymous quality comparison");
+    Check(monitor.Overview().Contains("\"Attention\":1"),"Hub overview counts recent clients");
+    monitor.settings.Private=true;
+    Check(monitor.CompareRow(100)==""&&monitor.Overview()==""&&monitor.ResetsReading()=="","Privacy wins");
+}
 var root = Path.Combine(Path.GetTempPath(),"RosterTests-"+Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 try

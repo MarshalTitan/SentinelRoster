@@ -14,10 +14,10 @@ Compare characters across FFXIV clients on the same computer. Each client record
 
 | Command after `/sroster` | View |
 | --- | --- |
-| `dashboard` | All observed characters. A heartbeat expires after 25 seconds without contact. During transitions and PvP the timestamp remains that of the last usable observation. |
+| `dashboard` | All observed characters. A heartbeat expires after 25 seconds without contact. During transitions the timestamp remains that of the last usable observation. |
 | `wealth` | Combined and individual carried gil, positive and negative balance changes and net change by UTC day, Monday week or calendar month. Transfers count as changes. Spending and income between samples can cancel out. A login or long gap establishes a fresh baseline. |
 | `currencies` | Compare the client's loaded currency container. Select one row or MGP for the dashboard. A dash means unobserved. Exchange tokens in ordinary bags appear under Inventory. |
-| `inventory` | Search last-observed base items across main bags, crystals, equipped gear and loaded armoury pages. Qualities combine. Select a result or supply an item ID for a local Sentinel Inventory request. |
+| `inventory` | Search last-observed base items across main bags, crystals, equipped gear and loaded armoury pages. Select a row for separate NQ, HQ and collectible counts when observed. Select a result or supply an item ID for a local Sentinel Inventory request. |
 | `jobs` | Compare observed class and job levels. |
 | `collections`, `achievements` | Compare mounts, minions, fashion accessories and native achievement unlocks. The list covers entries obtained by at least one observed character. Unknown readings remain separate from known differences. For achievements, open the game's log and use `/sroster refresh`. |
 | `ventures` | Review observed assignments by retainer slot. Open the summoning bell to load information. A due time estimates when a venture can be collected. |
@@ -27,7 +27,7 @@ Compare characters across FFXIV clients on the same computer. Each client record
 
 ## Local data
 
-The shared store is under `%LOCALAPPDATA%\Sentinel\Roster\v1`. It contains personal information in plain local JSON, including character names, user notes and last observations. Protect it and its backups. Privacy mode changes the display. Character filenames use a one-way digest. Raw account IDs, character IDs, retainer names, chat and credentials are excluded. Each window keeps its own preferences in the first free screen slot at startup, so launch order can affect which layout resumes.
+The shared store is under `%LOCALAPPDATA%\Sentinel\Roster\v1`. It contains personal information in plain local JSON, including character names, user notes and last observations. Protect it and its backups. Privacy mode changes the display. Character filenames use a one-way digest. Raw account IDs, character IDs, chat and credentials are excluded. Each window keeps its own preferences in the first free screen slot at startup, so launch order can affect which layout resumes.
 
 A background worker reads and replaces one record at a time under an interprocess file lock. A session lease prevents a duplicate writer from replacing a live character. Conflicting note edits require reopening the editor. The plugin samples about every four seconds. It uses inventory events, cached snapshots and bounded collection scans, with game access on the framework thread.
 
@@ -45,3 +45,13 @@ Use **Characters → Edit → Remove** to discard one record, or confirm **Clear
 The Windows workflow restores pinned Core libraries and builds for Dalamud API 15 with .NET 10. The test executable starts four real local peer processes with synthetic data. Native ImGui tests exercise both themes, page navigation and tracker controls at 1080p, 1440p and 4K. Test fixtures stay out of the plugin.
 
 In game, verify four simultaneous logins, a logout and character change, privacy across all pages, a transfer between characters, at least one retainer visit, refreshed achievements, an offline daily reset, the tracker across reloads and normal movement with the windows closed and visible.
+
+## Client monitoring · 0.2.0.0
+
+Open **Client alerts** with `/sroster alerts`. Customize dashboard lines, enable individual notifications for changes on other clients, and optionally show **Bring to front**. Focus is a manual Windows request to a live matching process in this Windows session. Windows may reject it. No commands, simulated key presses or gameplay inputs are sent.
+
+Duty and PvP details describe your own client. Health, food seconds, gear, workflow progress, expected time, fishing countdown and wallet limits are snapshots at the displayed time. A single active workflow is shown with errors taking priority. A missing provider means no reading. Ventures use recorded due times. Alerts use differences between observed snapshots and explicit workflow signals, so short-lived changes can be missed. A first observation sets a baseline.
+
+Use Inventory search to check recorded quality counts and optionally ask Sentinel Inventory to refresh stored locations. A cached location and its timestamp are evidence of the last observation. Recheck before withdrawing materials. Carried counts and reported locations can overlap. The local store also contains process numbers, start times, workflow steps and observed storage labels. It stays on this computer.
+
+Hub can read anonymous counts of recent clients and warnings. **Share anonymous comparisons with local plugins** is off by default. It allows local IPC callers to compare other slots' observed item quality totals, currency balances, limits and reset counts. Anonymous slot numbers may change when records are added or removed. Roster privacy or Hub privacy masks the display and blocks these endpoints. Backups through Hub include only layout preferences.

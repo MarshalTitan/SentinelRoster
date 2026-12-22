@@ -43,10 +43,20 @@ void Check(bool ok,string name)
 using(var monitor=Demo.Create(new Settings{Page=12}))
 {
     Check(monitor.settings.Page==13,"Preserve legacy appearance selection");
+    var jobs=Work.Active([
+        ("SentinelWorkshop",new("Running","Production","Crafting",1,4)),
+        ("SentinelScheduler",new("Paused","Schedule")),
+        ("SentinelExchange",new("Error","Basket",Error:"Review exchange")),
+        ("SentinelAzure",new("Idle","Complete Blue Mage")),
+        ("SentinelLeves",null)]);
+    Check(jobs.Length==3&&jobs[0].Plugin=="SentinelExchange"&&jobs[1].Percent=="25%"&&jobs[1].Task=="Production",
+        "Rank concurrent workflows including optional Exchange and ignore idle providers");
     var probe=new PeerAlerts();
     var obs=new Reading(92,60,30,"",null,[],0,0,0,0,0);
     var original=monitor.Preview[0];
     original=original with{Data=original.Data with{Live=obs,Ventures=[]}};
+    var paused=original.Data with{Live=obs with{Job=jobs[1],Others=[jobs[2]]}};
+    Check(Reading.Warnings(paused,now).HasFlag(Alert.Attention),"Concurrent paused workflow requires attention");
     Check(probe.Observe(original,now)==Alert.None,"Never alert on initial sample");
     var active=original with{Data=original.Data with{Live=obs with{Completed=1,Produced=1,Wallet=[new(20,100,100)]},Condition=14,
         Bags=original.Data.Bags! with{Free=0,Qualities=new(){[100]=new(6,4,0)}}}};

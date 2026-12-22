@@ -11,10 +11,21 @@ namespace SentinelRoster;
 internal sealed record StockPair(int Nq,int Hq,int Collectable);
 internal sealed record QualityRow(uint Item,int Nq,int Hq,int Collectable,string Location,long ObservedUnix,bool Cached);
 internal sealed record WalletRow(uint Item,long Balance,long Cap);
-internal sealed record Work(string Plugin,string Phase,string Step,int Done,int Total,int Eta,bool Error)
+internal sealed record Work(string Plugin,string Phase,string Step,int Done,int Total,int Eta,bool Error,string Task="")
 {
+    internal static Work[] Active(IEnumerable<(string Id,WorkflowState? State)> providers)
+    {
+        var jobs=new List<Work>();
+        foreach(var (id,row) in providers)
+        {
+            if(row is not {Valid:true} || (row.Phase=="Idle" && row.Error.Length==0))continue;
+            jobs.Add(new(id,row.Phase,row.Step,row.Done,row.Total,row.RemainingSeconds,
+                row.Error.Length>0||row.Phase=="Error",row.Task));
+        }
+        return jobs.OrderByDescending(x=>x.Error).ThenByDescending(x=>x.Phase=="Running").ToArray();
+    }
     [JsonIgnore] public string Percent=>Total>0?$"{Math.Min(100,Done*100L/Total)}%":"—";
-    [JsonIgnore] public string Display=>$"{Plugin} · {Phase} · {Step} · {Percent}"+(Eta>0?$" · ~{(Eta+59L)/60} min":"");
+    [JsonIgnore] public string Display=>$"{Plugin} · {Task} · {Phase} · {Step} · {Percent}"+(Eta>0?$" · ~{(Eta+59L)/60} min":"");
 }
 
 [Flags] internal enum Alert
@@ -24,6 +35,7 @@ internal sealed record Work(string Plugin,string Phase,string Step,int Done,int 
 internal sealed record Reading(int Hp,int Food,int Fishing,string Duty,Work? Job,WalletRow[] Wallet,
     long Completed,long Failed,long Produced,int ProcessId,long Start)
 {
+    public Work[] Others {get;init;}=[];
     [JsonIgnore] public bool Capped=>Wallet.Any(w=>w.Cap>0&&w.Balance>=w.Cap);
     internal static int Due(UpdateData d,DateTimeOffset now)=>d.Ventures?.Count(x=>x.Mission!=0&&x.Finish>0&&x.Finish<=now.ToUnixTimeSeconds())??0;
     internal static Alert Warnings(UpdateData d,DateTimeOffset now)
@@ -33,7 +45,8 @@ internal sealed record Reading(int Hp,int Food,int Fishing,string Duty,Work? Job
         if(d.Condition<=20)result|=Alert.Repair;
         if(Due(d,now)>0)result|=Alert.Venture;
         if(d.Live?.Capped==true)result|=Alert.Cap;
-        if(d.Live?.Job?.Phase=="Paused"||d.Live?.Job?.Error==true)result|=Alert.Attention;
+        if(d.Live?.Job?.Phase=="Paused"||d.Live?.Job?.Error==true||d.Live?.Others.Any(x=>x.Phase=="Paused"||x.Error)==true)
+            result|=Alert.Attention;
         if(d.Live?.Job?.Error==true)result|=Alert.Failed;
         return result;
     }
@@ -88,15 +101,23 @@ internal sealed partial class Sources
     private IDisposable? listener;
     private readonly long started=ClientFocus.StartTicks();
     private long done,errors,crafts;
+    private int perOrder;
+    private static readonly string[] Workflows=HubDirectory.Entries.Select(e=>e.Id).Where(id=>id!="SentinelRoster").ToArray();
     private void Receive(SentinelSignal signal)
     {
         if(!signal.Valid)return;
         if(signal.Kind is SignalKind.WorkflowFailed or SignalKind.Error or SignalKind.UnexpectedStop)Interlocked.Increment(ref errors);
-        if(signal.Kind==SignalKind.ActivityCompleted)
+        if(signal.Kind==SignalKind.ActivityCompleted)Interlocked.Increment(ref done);
+        if(signal.Source!=SignalSource.Workshop)return;
+        if(signal.Kind==SignalKind.Started)Interlocked.Exchange(ref perOrder,0);
+        if(signal.Kind==SignalKind.Milestone&&signal.Value==1)
         {
-            Interlocked.Increment(ref done);
-            if(signal.Source==SignalSource.Workshop)Interlocked.Increment(ref crafts);
+            Interlocked.Exchange(ref perOrder,1);
+            Interlocked.Increment(ref crafts);
         }
+        // Older Workshop versions publish only a batch completion event.
+        if(signal.Kind==SignalKind.ActivityCompleted&&Interlocked.Exchange(ref perOrder,0)==0)
+            Interlocked.Increment(ref crafts);
     }
 
     private T[] DataFrom<T>(string endpoint,int limit,int bytes)
@@ -119,16 +140,9 @@ internal sealed partial class Sources
         }catch{}
         var wallet=DataFrom<WalletRow>("Sentinel.SentinelExchange.Wallet.v1",1024,130000)
             .Where(x=>x.Item is >0 and <500000&&x.Balance>=0).ToArray();
-        Work? work=null;
-        foreach(var id in new[]{"SentinelWorkshop","SentinelAzure","SentinelLeves","SentinelTrain","SRankSentinel","SentinelScheduler"})
-        {
-            var row=WorkflowPort.Read(api,id);
-            if(row is not {Active:true})continue;
-            var candidate=new Work(id,row.Phase,row.Step,row.Done,row.Total,row.RemainingSeconds,row.Error.Length>0||row.Phase=="Error");
-            if(work==null||candidate.Error||work.Phase!="Running"&&row.Phase=="Running")work=candidate;
-            if(candidate.Error)break;
-        }
-        return new(hp,food,fishing,duty,work,wallet,Interlocked.Read(ref done),Interlocked.Read(ref errors),Interlocked.Read(ref crafts),Environment.ProcessId,started);
+        var jobs=Work.Active(Workflows.Select(id=>(id,WorkflowPort.Read(api,id))));
+        return new(hp,food,fishing,duty,jobs.FirstOrDefault(),wallet,Interlocked.Read(ref done),Interlocked.Read(ref errors),
+            Interlocked.Read(ref crafts),Environment.ProcessId,started){Others=jobs.Length>1?jobs[1..]:[]};
     }
     private bool ReadStock(Query q,DateTimeOffset now)
     {

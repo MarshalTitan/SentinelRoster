@@ -159,7 +159,7 @@ internal sealed class Store(string root)
             saved.Stamp == info.LastWriteTimeUtc && saved.Length == info.Length) return saved.Card;
         var card = JsonSerializer.Deserialize<CardState>(File.ReadAllBytes(path));
         if (card?.Data == null || card.Note == null || card.Ledger == null || card.Data.Unlocked == null ||
-            card.Data.Live is {Wallet:null} || card.Data.Live?.Wallet.Any(x=>x==null)==true || card.Data.Reports == null || card.Data.Storage == null || card.Note.Tasks == null || card.Note.Group == null ||
+            card.Data.Live is {Others:null} || card.Data.Live?.Others.Any(w=>w==null)==true || card.Data.Live is {Wallet:null} || card.Data.Live?.Wallet.Any(x=>x==null)==true || card.Data.Reports == null || card.Data.Storage == null || card.Note.Tasks == null || card.Note.Group == null ||
             card.Data.Unlocked.Values.Any(v => v?.Owned == null) || card.Ledger.Values.Any(v => v == null) ||
             card.Data.Storage.Values.Any(v => v?.Locations == null || v.Locations.Any(x => x == null || x.ObservedUnix is < 0 or > 253402300799)) ||
             card.Key != Path.GetFileNameWithoutExtension(path) || !card.Key.All(char.IsAsciiHexDigit))

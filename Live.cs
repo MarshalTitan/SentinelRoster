@@ -122,7 +122,9 @@ internal sealed partial class Feature
             var changed=alerts.Observe(card,at)&(Alert)settings.Notifications;
             if(changed==Alert.None||session==null||Withheld)continue;
             var labels=AlertKinds.Where(pair=>changed.HasFlag(pair.Kind)).Select(pair=>pair.Label);
-            try { notifications?.AddNotification(new(){Title="Sentinel Roster",Content=Alias(card,true)+" · "+string.Join(", ",labels)}); }
+            var context=card.Data.Live?.Job is {} active?HubDirectory.Find(active.Plugin)?.Name:null;
+            var prefix=Alias(card,true)+(string.IsNullOrEmpty(context)?"":" · "+context);
+            try { notifications?.AddNotification(new(){Title="Sentinel Roster",Content=prefix+" · "+string.Join(", ",labels)}); }
             catch{}
         }
     }
@@ -130,18 +132,26 @@ internal sealed partial class Feature
     {
         var d=r.Data;var live=d.Live;
         int y=322;
-        void Line(int bit,string line,uint tone=Silver)
+        void Line(int bit,string line,uint tone=Silver,string? tooltip=null)
         {
             if((settings.Fields&(1<<bit))==0)return;
             b.Text(line,18,y+12,17,b.Width-36,tone);
-            b.Hit("detail"+r.Key+bit,16,y,b.Width-32,24,line);
+            b.Hit("detail"+r.Key+bit,16,y,b.Width-32,24,tooltip??line);
             y+=26;
         }
-        Line(0,live==null?"Vitals unavailable":$"HP {live.Hp}% · Food {(live.Food<0?"unknown":live.Food+"s")}");
+        Line(0,live==null?"Vitals unavailable":$"HP {(live.Hp<0?"unknown":live.Hp+"%")} · Food {(live.Food<0?"unknown":live.Food+"s")}");
         Line(1,(live?.Duty is {Length:>0} duty?duty:d.Area)+" · Fish "+(live?.Fishing>=0?$"{live.Fishing} min":"—"));
         var work=live?.Job;
         Line(2,work==null?"No reported workflow":$"{work.Plugin} · {work.Phase} · {work.Percent}"+(work.Eta>0?$" · ~{(work.Eta+59L)/60} min":""),work?.Error==true?Gold:Silver);
-        Line(3,Masked?"Private":work?.Step is {Length:>0} step?step:"Step unavailable");
+        string? details=null;
+        string task="Step unavailable";
+        if(!Masked&&work!=null&&live!=null)
+        {
+            task=(live.Others.Length>0?$"+{live.Others.Length} · ":"")+
+                (work.Task is {Length:>0}?work.Task+" · ":"")+(work.Step is {Length:>0}?work.Step:work.Phase);
+            details=string.Join("\n",live.Others.Prepend(work).Select(w=>w.Display));
+        }
+        Line(3,Masked?"Private":task,Silver,details);
         var flags=Reading.Warnings(d,now);
         Line(4,!fresh?"Last observation only":flags==Alert.None?"No observed warnings":string.Join(" · ",AlertKinds.Where(x=>flags.HasFlag(x.Kind)).Select(x=>x.Label)),flags!=0?Gold:Silver);
         if(settings.AllowFocus&&fresh&&live is {ProcessId:>0}&&live.ProcessId!=Environment.ProcessId&&

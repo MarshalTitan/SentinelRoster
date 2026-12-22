@@ -68,7 +68,7 @@ internal sealed partial class Sources(IDalamudPluginInterface pi, IDataManager d
         dailyBoundary = weeklyBoundary = default;
         suspended.Clear(); completed.Clear();
         lastWeekly = null; staleWeekly = false;
-        levelsAt = 0; done=errors=crafts=0;
+        levelsAt = 0; done=errors=crafts=0; perOrder=0;
     }
     public void Refresh() { dirty = rescan = providersDirty = true; levelsAt = 0; }
     internal ulong Character => client.IsLoggedIn && player.IsLoaded ? player.ContentId : 0;

@@ -36,6 +36,8 @@ internal sealed record Reading(int Hp,int Food,int Fishing,string Duty,Work? Job
     long Completed,long Failed,long Produced,int ProcessId,long Start)
 {
     public Work[] Others {get;init;}=[];
+    [JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)]
+    public Motion? Movement {get;init;}
     [JsonIgnore] public bool Capped=>Wallet.Any(w=>w.Cap>0&&w.Balance>=w.Cap);
     internal static int Due(UpdateData d,DateTimeOffset now)=>d.Ventures?.Count(x=>x.Mission!=0&&x.Finish>0&&x.Finish<=now.ToUnixTimeSeconds())??0;
     internal static Alert Warnings(UpdateData d,DateTimeOffset now)

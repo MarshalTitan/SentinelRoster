@@ -10,6 +10,14 @@ Compare characters across FFXIV clients on the same computer. Each client record
 4. Enable **Privacy** or use `/sroster privacy` before streaming. This hides names, private character labels, worlds, custom reminders and companion details in this Roster window and its tracker. Other clients and other plugins keep their own privacy settings.
 5. In **Tracker**, choose the second line, switch on the overlay and pin characters. Drag the header to move, use the lower corner to resize and lock it when ready. The header has its own opacity, minimize, restore and close controls. `/sroster overlay` toggles visibility. **Appearance** offers Modern 3 Obsidian and Modern 2, text sizing and main-window preferences.
 
+## Optional movement monitoring
+
+On each sending client, enable Hub movement diagnostics and **Client alerts → Integration → Share movement with local Roster clients**. On a viewing client, enable **Client alerts → Dashboard fields → Movement speed and provider**. Both switches default off. Restoring a layout cannot grant permission to share.
+
+The dashboard shows the movement state, measured speed when available and whether a Sentinel route owns movement. Hover for the provider, plugin, active speed buffs, remaining distance and stationary time when available. Roster reads Hub on its existing four-second observation cycle. It never controls other clients or initiates travel.
+
+The optional movement field stores only the latest summary in the local character record. It excludes positions, destinations and free-form route text. Privacy mode in Roster or Hub blocks sharing and masks this field. Readings expire after ten seconds. The next observation replaces them, and zoning heartbeats and normal logout clear them. A crash can leave an expired reading in the local record.
+
 ## What the readings mean
 
 | Command after `/sroster` | View |

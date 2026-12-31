@@ -6,6 +6,8 @@ var now = Demo.Now;
 var day = Deadline.Next(now,false);
 var week = Deadline.Next(now,true);
 var sample = Demo.Make(0).Data with { Seen=now };
+const string movementPacket="""{"Schema":1,"State":"Flying","Provider":"MappingTheRealm","Owner":"SentinelLeves","Buffs":"Peloton","Speed":17.5,"Remaining":42.5,"IdleSeconds":0,"Moving":true,"Automated":true,"Destination":"never-share","X":272}""";
+var movingReading=new Reading(92,60,30,"",null,[],0,0,0,0,0){Movement=Motion.Parse(movementPacket)};
 if (args is ["--writer",var directory,var client])
 {
     // A barrier requires all four distinct processes to be running together.
@@ -19,7 +21,8 @@ if (args is ["--writer",var directory,var client])
     var peer = new Store(directory);
     for (int i=0;i<18;i++)
     {
-        var observed=sample with { Seen=now.AddSeconds(i), Name=$"Slot {number}", Gil=(uint)(10000*number + i) };
+        var observed=sample with { Seen=now.AddSeconds(i), Name=$"Slot {number}", Gil=(uint)(10000*number + i),
+            Live=number==1?movingReading:null };
         if (!peer.Publish(lease,observed)) throw new Exception("Cross-process write");
         if (i==5)
         {
@@ -43,6 +46,22 @@ void Check(bool ok,string name)
 using(var monitor=Demo.Create(new Settings{Page=12}))
 {
     Check(monitor.settings.Page==13,"Preserve legacy appearance selection");
+    Check(!monitor.settings.ShareMovement && monitor.settings.Fields==31,"Movement sampling and display require opt-in");
+    Check(movingReading.Movement is {Speed:17.5,Moving:true},"Read Hub movement without controlling a route");
+    var safePacket=System.Text.Json.JsonSerializer.Serialize(movingReading);
+    Check(!safePacket.Contains("never-share")&&!safePacket.Contains("272"),"Exclude destination and coordinates from movement");
+    foreach(var bad in new[]{"","{",new string('x',2049),movementPacket.Replace("Schema","Unsupported"),
+        movementPacket.Replace("17.5","-1"),movementPacket.Replace("Flying","unknown"),movementPacket.Replace("Peloton","unknown"),
+        movementPacket.Replace("SentinelLeves","unknown"),movementPacket.Replace("MappingTheRealm","unknown")})
+        Check(Motion.Parse(bad)==null,"Reject unavailable, unknown or invalid movement data");
+    var movingCard=monitor.Preview[0] with {Data=sample with {Live=movingReading}};
+    Check(Motion.Describe(movingCard,now,false).Details is {} details&&details.Contains("MappingTheRealm")&&details.Contains("Peloton"),"Provider and buff shown on hover");
+    Check(Motion.Describe(movingCard,now,true).Details==null&&Motion.Describe(movingCard,now.AddSeconds(10),false).Details==null&&
+        Motion.Describe(movingCard,now.AddSeconds(-1),false).Details==null&&Motion.Describe(movingCard with{Connected=false},now,false).Details==null,
+        "Hide private, stale, future and offline movement");
+    Check(Motion.Parse(movementPacket.Replace("17.5","null"))?.Speed==null&&
+        !System.Text.Json.JsonSerializer.Serialize(movingCard.Data.WithoutMovement()).Contains("Movement"),
+        "No invented speed or persisted empty movement on legacy clients");
     var jobs=Work.Active([
         ("SentinelWorkshop",new("Running","Production","Crafting",1,4)),
         ("SentinelScheduler",new("Paused","Schedule")),
@@ -95,6 +114,7 @@ try
     var store = new Store(root);
     var list = store.Read();
     Check(list.Length==4 && list.Sum(x=>(long)x.Data.Gil!)==100068,"All four last snapshots persisted");
+    Check(list.Count(x=>x.Data.Live?.Movement is {State:"Flying"})==1,"Only the sharing client supplied movement");
     Check(list.All(x=>x.Earnings(now,0).Net==17&&x.Connected&&x.Note.Nickname.StartsWith("Local ")), "No lost edits or cross-client income");
     var screens = Directory.GetFiles(root,"*.prefs").Select(f=>System.Text.Json.JsonSerializer.Deserialize<Settings>(File.ReadAllBytes(f))!.Left);
     Check(screens.Order().SequenceEqual(new float?[]{1,2,3,4}),"Independent window preferences for four clients");
@@ -125,15 +145,17 @@ try
     store.Search(query);
     Check(new Store(root).Pending()==query,"Optional stock request visible across clients");
     var storage=new StockRead(now,[new StockRow("Saddlebag 1",4,now.ToUnixTimeSeconds())]);
-    store.Publish(s,newer with {Seen=now.AddSeconds(66),Storage=new(){[42]=storage}});
+    store.Publish(s,newer with {Seen=now.AddSeconds(66),Storage=new(){[42]=storage},Live=movingReading});
     Check(store.Read()[0].Data.Storage[42].Locations.Single().Count==4,"Remember last observed item location");
     store.Touch(s,now.AddMinutes(1.8));
     card=store.Read()[0];
     Check(card.Online(now.AddSeconds(110)) && card.Data.Seen == now.AddSeconds(66),"Zone transition heartbeat retains last sample timestamp");
-    store.Publish(s,newer with {Seen=now.AddSeconds(112),Gil=400});
+    Check(card.Data.Live is {Movement:null},"Transition heartbeat clears movement");
+    store.Publish(s,newer with {Seen=now.AddSeconds(112),Gil=400,Live=movingReading});
     Check(store.Read()[0].Earnings(now,0).Spent==1018,"No earnings inferred across a data gap");
     store.Logout(s);
     Check(!store.Read()[0].Connected,"Immediate offline mark on logout");
+    Check(store.Read()[0].Data.Live is {Movement:null},"Logout clears movement");
     store.Remove(s.Key,now.AddMinutes(2));
     Check(!store.Publish(s,newer with {Seen=now.AddMinutes(3)})&&store.Read().Length==3,"Removal resists a delayed older heartbeat");
     var next = Session.Start(101,now.AddMinutes(4));

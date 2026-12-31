@@ -34,6 +34,7 @@ internal sealed record UpdateData
     public string Job { get; init; } = "";
     public string Activity { get; init; } = "";
     public Reading? Live {get;init;}
+    internal UpdateData WithoutMovement()=>Live is {Movement:not null} live?this with {Live=live with {Movement=null}}:this;
     public uint? Gil { get; init; }
     public int? Condition { get; init; }
     public int? Mgp { get; init; }
@@ -217,13 +218,14 @@ internal sealed class Store(string root)
     {
         var path = PathFor(s.Key);
         if (Load(path) is { Connected: true } card && s.Lease == card.Lease && (card.Pulse ?? card.Data.Seen) < now)
-            Write(path, card with { Pulse = now });
+            Write(path, card with { Pulse = now, Data=card.Data.WithoutMovement() });
         return 0;
     });
     internal void Logout(Session s) => WithLock(() =>
     {
         var path = PathFor(s.Key);
-        if (Load(path) is { } card && s.Lease == card.Lease) Write(path, card with { Connected = false });
+        if (Load(path) is { } card && s.Lease == card.Lease)
+            Write(path, card with { Connected = false, Data=card.Data.WithoutMovement() });
         return 0;
     });
     internal bool Edit(string key, Note previous, Note updated) => WithLock(() =>

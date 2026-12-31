@@ -20,6 +20,11 @@ internal static class SurfaceTests
             if (!io.Fonts.Build()) throw new InvalidOperationException("Font build");
             var options = new Settings();
             using var feature = Demo.Create(options);
+            options.Fields=63;
+            var moving=feature.Preview[0];
+            var activity=new Reading(90,0,0,"",null,[],0,0,0,0,0)
+                {Movement=new(1,"Running","None","Sprint","",6,null,0,false,true)};
+            feature.Preview[0]=moving with {Data=moving.Data with {Live=activity}};
             using var panel = new SentinelPanel(options, "Sentinel Roster", feature.Pages, () => { }, feature.Draw) { Open = true };
             foreach (var (width, height, scale) in new[] { (1920, 1080, 1f), (2560, 1440, 1.25f), (3840, 2160, 2f) })
                 foreach (var theme in new[] { 2, 1, 3, 4, 0, 5, ThemeSpec.LiquidCrystalIndex })

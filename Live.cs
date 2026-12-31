@@ -29,7 +29,7 @@ internal sealed partial class Feature
         (Alert.Completed,"Workflow completed"),(Alert.Failed,"Workflow error"),(Alert.Full,"No free slots"),
         (Alert.Repair,"Gear at or below 20%"),(Alert.Produced,"Production completed"),(Alert.Cap,"Currency cap"),
         (Alert.Venture,"Venture ready"),(Alert.Attention,"Paused or needs attention")];
-    private static readonly string[] DetailsFields=["Health and food","Duty and next fishing window","Plugin and workflow progress","Workflow step","Attention and currency limits"];
+    private static readonly string[] DetailsFields=["Health and food","Duty and next fishing window","Plugin and workflow progress","Workflow step","Attention and currency limits","Movement speed and provider"];
 
     internal void Attach(IDalamudPluginInterface instance,INotificationManager manager,Action reveal)
     {
@@ -67,7 +67,7 @@ internal sealed partial class Feature
             var el=doc.RootElement;
             int fields=el.GetProperty("Fields").GetInt32(),focus=el.GetProperty("Focus").GetInt32();
             bool mini=el.GetProperty("Mini").GetBoolean(),online=el.GetProperty("OnlineOnly").GetBoolean();
-            if(fields<0||fields>31||focus<0||focus>=Focus.Length)return false;
+            if(fields<0||fields>63||focus<0||focus>=Focus.Length)return false;
             if(apply){settings.Fields=fields;settings.Focus=focus;settings.Mini=mini;settings.OnlineOnly=online;SaveSoon();}
             return true;
         }
@@ -154,6 +154,11 @@ internal sealed partial class Feature
         Line(3,Masked?"Private":task,Silver,details);
         var flags=Reading.Warnings(d,now);
         Line(4,!fresh?"Last observation only":flags==Alert.None?"No observed warnings":string.Join(" · ",AlertKinds.Where(x=>flags.HasFlag(x.Kind)).Select(x=>x.Label)),flags!=0?Gold:Silver);
+        if((settings.Fields&32)!=0)
+        {
+            var movement=Motion.Describe(r,now,Masked);
+            Line(5,movement.Label,Silver,movement.Details);
+        }
         if(settings.AllowFocus&&fresh&&live is {ProcessId:>0}&&live.ProcessId!=Environment.ProcessId&&
            b.Button("focus"+r.Key,"Bring to front",16,y+4,Math.Min(220,b.Width-32),32))
             liveHint=ClientFocus.Focus(live)?"Activated the selected client.":"Could not activate the window. Check Windows focus restrictions.";
@@ -170,12 +175,15 @@ internal sealed partial class Feature
             if(Toggle(b,86+44*i,AlertKinds[i].Label,(settings.Notifications&(int)AlertKinds[i].Kind)!=0))
             {settings.Notifications^=(int)AlertKinds[i].Kind;SaveSoon();}
         float y=126+84+DetailsFields.Length*44+b.Height+14;
-        b=Card(c,y,246,"Integration",Icon.Plug);
+        b=Card(c,y,326,"Integration",Icon.Plug);
         if(Toggle(b,86,"Show Bring to front",settings.AllowFocus)){settings.AllowFocus=!settings.AllowFocus;SaveSoon();}
         if(Toggle(b,130,"Share anonymous comparisons with local plugins",settings.ShareComparisons))
         {settings.ShareComparisons=!settings.ShareComparisons;SaveSoon();}
         b.Text("Shares other slots’ item counts, currency and reset readings. Private mode blocks this.",16,171,17,b.Width-32,Silver);
-        if(b.Button("report","Report Issue",16,194,194,36))liveHint=pi!=null&&PlanningPort.Report(pi,"SentinelRoster")?"Rewind opened.":"Rewind unavailable.";
+        if(Toggle(b,198,"Share movement with local Roster clients",settings.ShareMovement))
+        {settings.ShareMovement=!settings.ShareMovement;tickAt=0;SaveSoon();}
+        b.Text("Requires Hub diagnostics. Private mode blocks sharing. No coordinates.",16,240,17,b.Width-32,Silver);
+        if(b.Button("report","Report Issue",16,274,194,36))liveHint=pi!=null&&PlanningPort.Report(pi,"SentinelRoster")?"Rewind opened.":"Rewind unavailable.";
         End(c,y+b.Height);
     }
 }

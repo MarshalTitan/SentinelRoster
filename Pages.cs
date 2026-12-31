@@ -156,6 +156,7 @@ internal sealed partial class Feature
     {
         if(hubMasked)return;
         settings.Private = value;
+        tickAt = 0;
         filterText = ""; adding = task = ""; CancelEdit();
         SaveSoon();
     }

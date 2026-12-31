@@ -8,6 +8,7 @@ public sealed class Settings : SentinelPreferences
 {
     public bool AllowFocus {get;set;}
     public bool ShareComparisons {get;set;}
+    public bool ShareMovement {get;set;}
     public int Fields {get;set;}=31;
     public int Notifications {get;set;}
     public int BoardVersion {get;set;}
@@ -77,7 +78,7 @@ internal sealed partial class Feature : IDisposable
         settings = options;
         if(settings.BoardVersion==0&&settings.Page==12)settings.Page=13;
         settings.BoardVersion=1;
-        settings.Fields&=31;
+        settings.Fields&=63;
         settings.Notifications&=255;
         this.sync = sync;
         this.source = source;
@@ -113,6 +114,8 @@ internal sealed partial class Feature : IDisposable
                 if (session != null && source.Ready)
                 {
                     sample = source.Read(now, sync.Request);
+                    if(sample?.Live is {} live && settings.ShareMovement && pi!=null && !Withheld)
+                        sample=sample with {Live=live with {Movement=Motion.Read(pi)}};
                     if (source.Character != character) { SelectCharacter(0); sample = null; }
                 }
                 failed = false;
